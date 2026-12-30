@@ -33,13 +33,15 @@ SPOKEN = {
     'יו"ר': "יושב ראש",
     '"EXCEL"': "אקסל",
     "ה\"הערכה": "ההערכה",
+    'מת"ס': "מַתָּס",
+    'ת"ז': "תעודת זהות",
 }
 
 
 def load_steps() -> list[dict]:
     src = (ROOT / "src" / "content" / "lessons.ts").read_text(encoding="utf-8")
     steps = []
-    for m in re.finditer(r'id: "(\d+\.\d+)",.*?script: ("(?:[^"\\]|\\.)*")', src, re.S):
+    for m in re.finditer(r'id: "(\d+\.\d+)",.*?script:\s*("(?:[^"\\]|\\.)*")', src, re.S):
         steps.append({"id": m.group(1), "script": json.loads(m.group(2))})
     return steps
 
@@ -58,12 +60,23 @@ async def main() -> None:
     args = ap.parse_args()
     only = {s for s in args.only.split(",") if s}
     OUT.mkdir(parents=True, exist_ok=True)
-    for step in load_steps():
-        if only and step["id"] not in only:
-            continue
+    gate = asyncio.Semaphore(2)
+
+    async def one(step: dict) -> None:
         target = OUT / f"{step['id']}.mp3"
-        await edge_tts.Communicate(spoken(step["script"]), args.voice, rate=args.rate).save(str(target))
+        async with gate:
+            for attempt in range(4):  # the free service sometimes returns no audio
+                try:
+                    await edge_tts.Communicate(spoken(step["script"]), args.voice, rate=args.rate).save(str(target))
+                    break
+                except edge_tts.exceptions.NoAudioReceived:
+                    target.unlink(missing_ok=True)
+                    if attempt == 3:
+                        raise
+                    await asyncio.sleep(3 * (attempt + 1))
         print(f"{step['id']}: {target.stat().st_size // 1024} KB")
+
+    await asyncio.gather(*(one(s) for s in load_steps() if not only or s["id"] in only))
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ export function modulesFor(lang: Lang): Module[] {
 
 /** Spoken length of a script, in seconds (≈2.3 words a second, as in the recordings). */
 export function seconds(text: string): number {
-  return text.trim().split(/\s+/).length / 2.3;
+  return text.trim().split(/\s+/).length / 1.9;
 }
 
 /** Minutes for a module, rounded up (at least 1). */
